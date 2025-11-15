@@ -1,0 +1,79 @@
+// ===============================
+// 1. Cargar shapefile de provincias desde tus Assets
+// ===============================
+var provincias = ee.FeatureCollection('projects/nightimedata2025/assets/DISTRITOS');
+
+// ===============================
+// 2. Definir el rango de años (2022 y 2023)
+// ===============================
+var anios = ee.List([2022, 2023]);
+
+// ===============================
+// 3. Bucle por cada año
+// ===============================
+anios.getInfo().forEach(function(anio) {
+  
+  // Definir fechas de inicio y fin (todo el año completo)
+  var inicio = ee.Date.fromYMD(anio, 1, 1);
+  var fin = ee.Date.fromYMD(anio + 1, 1, 1);
+  
+  // ===============================
+  // 4. Cargar dataset VIIRS anual (V22)
+  // ===============================
+  var dataset = ee.ImageCollection('NOAA/VIIRS/DNB/ANNUAL_V22')
+                  .filterDate(inicio, fin)
+                  // Aplicar máscara: mantener solo valores > 0
+                  .map(function(img) {
+                    var banda = img.select('maximum');
+                    var mascara = banda.gt(0);
+                    return banda.updateMask(mascara)
+                                .copyProperties(img, img.propertyNames());
+                  });
+  
+  // ===============================
+  // 5. Calcular el promedio anual (solo con valores positivos)
+  // ===============================
+  var meanImage = dataset.mean();
+  
+  // Evitar errores si el dataset está vacío
+  meanImage = ee.Image(ee.Algorithms.If(dataset.size().gt(0), meanImage, ee.Image(0)));
+  
+  // ===============================
+  // 6. Calcular promedio por provincia
+  // ===============================
+  var stats = meanImage.reduceRegions({
+    collection: provincias,
+    reducer: ee.Reducer.mean(),
+    scale: 500 // resolución de VIIRS
+  });
+  
+  // Agregar columna del año
+  stats = stats.map(function(f) {
+    return f.set('year', anio);
+  });
+  
+  // ===============================
+  // 7. Mostrar resultados en consola
+  // ===============================
+  print('Promedio de luces nocturnas (solo valores > 0) por provincia (' + anio + '):', stats);
+  
+  // ===============================
+  // 8. Visualizar solo el último año (2023)
+  // ===============================
+  if (anio === 2023) {
+    var visParams = {min: 0, max: 60};
+    Map.setCenter(-75, -9, 5);
+    Map.addLayer(meanImage, visParams, 'Luces nocturnas promedio ' + anio);
+    Map.addLayer(provincias, {}, 'Provincias del Perú', false);
+  }
+  
+  // ===============================
+  // 9. Exportar resultados a Google Drive
+  // ===============================
+  Export.table.toDrive({
+    collection: stats,
+    description: 'LucesNocturnas_Promedio_Distrital_' + anio,
+    fileFormat: 'CSV',
+    folder: 'LUCES_DISTRITOS'
+  });
+});

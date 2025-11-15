@@ -1,0 +1,78 @@
+// ===============================
+// 1. Cargar los límites departamentales del Perú (fuente FAO GAUL)
+// ===============================
+var departamentos = ee.FeatureCollection('FAO/GAUL_SIMPLIFIED_500m/2015/level1')
+                      .filter(ee.Filter.eq('ADM0_NAME', 'Peru'));
+
+// ===============================
+// 2. Definir el rango de años
+// ===============================
+var anios = ee.List.sequence(2022, 2023);
+
+// ===============================
+// 3. Iterar sobre los años
+// ===============================
+anios.getInfo().forEach(function(anio) {
+  
+  // Definir fechas de inicio y fin
+  var inicio = ee.Date.fromYMD(anio, 1, 1);
+  var fin = ee.Date.fromYMD(anio + 1, 1, 1);
+  
+  // ===============================
+  // 4. Cargar los datos VIIRS del año correspondiente
+  // ===============================
+  var dataset = ee.ImageCollection('NOAA/VIIRS/DNB/ANNUAL_V22')
+                  .filterDate(inicio, fin)
+                  // Aplicar una máscara a cada imagen para eliminar valores nulos o negativos
+                  .map(function(img) {
+                    var banda = img.select('average');
+                    var mascara = banda.gt(0); // solo valores mayores que 0
+                    return banda.updateMask(mascara)
+                                .copyProperties(img, img.propertyNames());
+                  });
+  
+  // ===============================
+  // 5. Calcular el promedio anual solo con valores positivos
+  // ===============================
+  var nighttime = dataset.mean();
+  
+  // ===============================
+  // 6. Calcular el promedio de luces por departamento
+  // ===============================
+  var stats = nighttime.reduceRegions({
+    collection: departamentos,
+    reducer: ee.Reducer.mean(),
+    scale: 1000
+  });
+  
+  // Agregar el año a los resultados
+  stats = stats.map(function(f) {
+    return f.set('year', anio);
+  });
+  
+  // ===============================
+  // 7. Mostrar resultados en consola
+  // ===============================
+  print('Promedio de luces nocturnas (solo valores > 0) por departamento (' + anio + '):', stats);
+  
+  // ===============================
+  // 8. Visualizar solo el último año (2023)
+  // ===============================
+  if (anio === 2023) {
+    var visParams = {min: 0.0, max: 60.0};
+    Map.setCenter(-75, -9, 5);
+    Map.addLayer(nighttime, visParams, 'Luces nocturnas promedio ' + anio);
+    Map.addLayer(departamentos, {}, 'Departamentos del Perú', false);
+  }
+  
+  // ===============================
+  // 9. Exportar resultados a Google Drive
+  // ===============================
+  Export.table.toDrive({
+    collection: stats,
+    description: 'LucesNocturnas_Promedio_' + anio,
+    fileFormat: 'CSV',
+    folder: 'LUCES_REGION'
+  });
+});
+

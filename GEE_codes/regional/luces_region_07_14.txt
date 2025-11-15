@@ -1,0 +1,47 @@
+// 1. Cargar los límites administrativos del Perú
+var peru = ee.FeatureCollection('FAO/GAUL_SIMPLIFIED_500m/2015/level1')
+              .filter(ee.Filter.eq('ADM0_NAME', 'Peru'));
+
+// 2. Definir el rango de años
+var anios = ee.List.sequence(2007, 2013);
+
+// 3. Crear un bucle
+anios.getInfo().forEach(function(anio) {
+  
+  // Convertir el año a string
+  var inicio = ee.Date.fromYMD(anio, 1, 1);
+  var fin = ee.Date.fromYMD(anio, 12, 31);
+  
+  // 4. Cargar el dataset filtrado por año
+  var dataset = ee.ImageCollection('BNU/FGS/CCNL/v1')
+                  .filterDate(inicio, fin);
+  
+  // 5. Calcular la media anual
+  var meanImage = dataset.select('b1').mean();
+  
+  // 6. Calcular el promedio de luces por región
+  var stats = meanImage.reduceRegions({
+    collection: peru,
+    reducer: ee.Reducer.mean(),
+    scale: 1000
+  });
+  
+  // 7. Mostrar información en consola
+  print('Promedio de luces nocturnas por región (' + anio + '):', stats);
+  
+  // 8. Visualizar (solo el último año para no sobrecargar el mapa)
+  if (anio === 2010) {
+    var visParams = {min: 3.0, max: 60.0};
+    Map.setCenter(-75, -9, 5);
+    Map.addLayer(meanImage, visParams, 'Luces nocturnas promedio ' + anio);
+    Map.addLayer(peru, {}, 'Regiones del Perú', false);
+  }
+  
+  // 9. Exportar resultados a Google Drive
+  Export.table.toDrive({
+    collection: stats,
+    description: 'LucesNocturnas_Promedio_' + anio,
+    folder: 'Luces_Nocturnas_Regional',
+    fileFormat: 'CSV'
+  });
+});

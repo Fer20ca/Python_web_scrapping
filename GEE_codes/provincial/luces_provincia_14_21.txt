@@ -1,0 +1,81 @@
+// ===============================
+// 1. Cargar los límites provinciales del Perú
+// ===============================
+var provincias = ee.FeatureCollection('FAO/GAUL_SIMPLIFIED_500m/2015/level2')
+                    .filter(ee.Filter.eq('ADM0_NAME', 'Peru'));
+
+// ===============================
+// 2. Definir el rango de años
+// ===============================
+var anios = ee.List.sequence(2014, 2021);
+
+// ===============================
+// 3. Iterar sobre los años
+// ===============================
+anios.getInfo().forEach(function(anio) {
+  
+  // Fechas de inicio y fin del año completo
+  var inicio = ee.Date.fromYMD(anio, 1, 1);
+  var fin = ee.Date.fromYMD(anio + 1, 1, 1);
+  
+  // ===============================
+  // 4. Cargar el dataset VIIRS V21 para ese año
+  // ===============================
+  var dataset = ee.ImageCollection('NOAA/VIIRS/DNB/ANNUAL_V21')
+                  .filterDate(inicio, fin)
+                  // Aplicar máscara para mantener solo valores positivos (>0)
+                  .map(function(img) {
+                    var banda = img.select('average');
+                    var mascara = banda.gt(0);
+                    return banda.updateMask(mascara)
+                                .copyProperties(img, img.propertyNames());
+                  });
+  
+  // ===============================
+  // 5. Calcular la media anual (solo con valores positivos)
+  // ===============================
+  var nighttime = dataset.mean();
+  
+  // Evitar errores si el dataset está vacío
+  nighttime = ee.Image(ee.Algorithms.If(dataset.size().gt(0), nighttime, ee.Image(0)));
+  
+  // ===============================
+  // 6. Calcular el promedio de luces por provincia
+  // ===============================
+  var stats = nighttime.reduceRegions({
+    collection: provincias,
+    reducer: ee.Reducer.mean(),
+    scale: 1000
+  });
+  
+  // Agregar una columna con el año
+  stats = stats.map(function(f) {
+    return f.set('year', anio);
+  });
+  
+  // ===============================
+  // 7. Mostrar resultados en consola
+  // ===============================
+  print('Promedio de luces nocturnas (solo valores > 0) por provincia (' + anio + '):', stats);
+  
+  // ===============================
+  // 8. Visualizar solo el último año (2021)
+  // ===============================
+  if (anio === 2021) {
+    var visParams = {min: 0.0, max: 60.0};
+    Map.setCenter(-75, -9, 5);
+    Map.addLayer(nighttime, visParams, 'Luces nocturnas promedio ' + anio);
+    Map.addLayer(provincias, {}, 'Provincias del Perú', false);
+  }
+  
+  // ===============================
+  // 9. Exportar resultados a Google Drive
+  // ===============================
+  Export.table.toDrive({
+    collection: stats,
+    description: 'LucesNocturnas_Promedio_Provincial_' + anio,
+    fileFormat: 'CSV',
+    folder: 'LUCES_PROVINCIA'
+  });
+});
+

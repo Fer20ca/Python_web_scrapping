@@ -1,0 +1,79 @@
+// ===============================
+// 1. Cargar los límites departamentales del Perú
+// ===============================
+var departamentos = ee.FeatureCollection('FAO/GAUL_SIMPLIFIED_500m/2015/level1')
+                      .filter(ee.Filter.eq('ADM0_NAME', 'Peru'));
+
+// ===============================
+// 2. Definir rango de años
+// ===============================
+var anios = ee.List.sequence(2014, 2021);
+
+// ===============================
+// 3. Iterar sobre los años
+// ===============================
+anios.getInfo().forEach(function(anio) {
+  
+  var inicio = ee.Date.fromYMD(anio, 1, 1);
+  var fin = ee.Date.fromYMD(anio + 1, 1, 1);
+  
+  // ===============================
+  // 4. Filtrar datos VIIRS del año
+  // ===============================
+  var dataset = ee.ImageCollection('NOAA/VIIRS/DNB/ANNUAL_V21')
+                  .filterDate(inicio, fin)
+                  // Aplicar máscara para mantener solo valores positivos
+                  .map(function(img) {
+                    var banda = img.select('average');
+                    var mascara = banda.gt(0); // solo valores mayores a 0
+                    return banda.updateMask(mascara)
+                                .copyProperties(img, img.propertyNames());
+                  });
+  
+  var count = dataset.size().getInfo();
+  print('Año ' + anio + ': ' + count + ' imágenes.');
+  
+  if (count > 0) {
+    // ===============================
+    // 5. Seleccionar la banda promedio anual ("average")
+    // ===============================
+    var nighttime = dataset.mean();  // ya con los valores negativos/nulos enmascarados
+    
+    // ===============================
+    // 6. Calcular promedio por departamento
+    // ===============================
+    var stats = nighttime.reduceRegions({
+      collection: departamentos,
+      reducer: ee.Reducer.mean(),
+      scale: 1000
+    });
+    
+    // Agregar columna con el año
+    stats = stats.map(function(f) {
+      return f.set('year', anio);
+    });
+    
+    // ===============================
+    // 7. Visualizar el último año
+    // ===============================
+    if (anio === 2021) {
+      var nighttimeVis = {min: 0.0, max: 60.0};
+      Map.setCenter(-75, -9, 5);
+      Map.addLayer(nighttime, nighttimeVis, 'Luces nocturnas ' + anio);
+      Map.addLayer(departamentos, {}, 'Departamentos del Perú', false);
+    }
+    
+    // ===============================
+    // 8. Exportar resultados
+    // ===============================
+    Export.table.toDrive({
+      collection: stats,
+      description: 'VIIRS_LucesNocturnas_Regional_' + anio,
+      folder: 'Luces_Nocturnas_Regional',
+      fileFormat: 'CSV'
+    });
+    
+  } else {
+    print('⚠️ No hay datos disponibles para el año ' + anio);
+  }
+});

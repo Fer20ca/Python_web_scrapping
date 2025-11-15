@@ -1,0 +1,48 @@
+// 1. Cargar los límites distritales desde tu asset
+var distritos = ee.FeatureCollection('projects/nightimedata2025/assets/DISTRITOS'); 
+// 🔁 Reemplaza 'tu_usuario' por tu nombre de usuario de Earth Engine.
+
+// 2. Definir el rango de años
+var anios = ee.List.sequence(2007, 2013);
+
+// 3. Crear un bucle para cada año
+anios.getInfo().forEach(function(anio) {
+  
+  var inicio = ee.Date.fromYMD(anio, 1, 1);
+  var fin = ee.Date.fromYMD(anio, 12, 31);
+  
+  // 4. Cargar el dataset filtrado por año
+  var dataset = ee.ImageCollection('BNU/FGS/CCNL/v1')
+                  .filterDate(inicio, fin);
+  
+  // 5. Calcular la media anual
+  var meanImage = dataset.select('b1').mean();
+  
+  // 6. Calcular el promedio de luces por distrito
+  var stats = meanImage.reduceRegions({
+    collection: distritos,
+    reducer: ee.Reducer.mean(),
+    scale: 1000
+  });
+  
+  // 7. Mostrar información en consola
+  print('Promedio de luces nocturnas por distrito (' + anio + '):', stats);
+  
+  // 8. Visualizar solo el último año (para no sobrecargar el mapa)
+  if (anio === 2013) {
+    var visParams = {min: 3.0, max: 60.0};
+    Map.setCenter(-75, -9, 5);
+    Map.addLayer(meanImage, visParams, 'Luces nocturnas promedio ' + anio);
+    Map.addLayer(distritos, {}, 'Distritos del Perú', false);
+  }
+  
+  // 9. Exportar resultados a Google Drive
+  Export.table.toDrive({
+    collection: stats,
+    description: 'LucesNocturnas_Promedio_Distrital_' + anio,
+    fileFormat: 'CSV'
+  });
+});
+
+
+///////// ahora usaremos el promedio anual para los años de 2014 a 2022
